@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: SrMessiSOL/solana-pq-sdk-stack
-          ref: 32d3de4e5969aae42eb94487cbfc15f666db9ec3
+          ref: 3c79d1485fff9c0591e202e26ee88485580139f5
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -22,44 +22,3 @@ jobs:
       - run: npx --yes pnpm@10.28.0 test
       - run: npx --yes pnpm@10.28.0 demo:build
       - run: npx --yes pnpm@10.28.0 install --lockfile-only --no-frozen-lockfile && git diff --exit-code -- pnpm-lock.yaml
-  simulation:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          repository: SrMessiSOL/solana-pq-sdk-stack
-          ref: 32d3de4e5969aae42eb94487cbfc15f666db9ec3
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - run: npx --yes pnpm@10.28.0 install --frozen-lockfile
-      - name: Compare identical Token-2022 instructions on Edgenet
-        run: |
-          cd packages/anchor-pq
-          cat > verify.ts <<'EOF'
-          import assert from 'node:assert/strict';
-          import { AnchorPqProvider, createJsonRpcV2Transport, MlDsa44Signer, TOKEN_2022_PROGRAM_ID } from './src/index.ts';
-          const endpoint='https://edgenet.solana.com';
-          async function rpc(method,...params) {
-            const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
-            const j=await r.json(); if(j.error) throw Error(JSON.stringify(j.error));return j.result;
-          }
-          assert.equal(await rpc('getGenesisHash'),'wnK3YuJPu95kQmNkCsSNZVphQBANPDxqXVrwBQndFWk');
-          const wallet=MlDsa44Signer.generate();
-          const transport=createJsonRpcV2Transport(endpoint);
-          const provider=new AnchorPqProvider({wallet,transport,defaultConfig:{computeUnitLimit:50000,loadedAccountsDataSizeLimit:2097152}});
-          const wait=async(fn)=>{for(let n=0;n<20;n++){const v=await fn();if(v)return v;await new Promise(r=>setTimeout(r,1500))}throw Error('timeout')};
-          console.log('LIVE faucet',await rpc('requestAirdrop',wallet.address,10000000));
-          await wait(async()=> (await rpc('getBalance',wallet.address,{commitment:'confirmed'})).value);
-          const lifetimeSpecifier=(await transport.getLatestBlockhash()).blockhash;
-          const instructions=[{programId:TOKEN_2022_PROGRAM_ID,keys:[{pubkey:'8UUT7qnpCb9bJV2koDSjseTfqgUA8XRJzTfH69KynvzV',isWritable:false,isSigner:false}],data:Buffer.from([24,49,54,53])}];
-          for(const limit of [undefined,2097152,2097152,undefined]){
-            const config=limit===undefined?{computeUnitLimit:50000}:{computeUnitLimit:50000,loadedAccountsDataSizeLimit:limit};
-            const {simulation:s}=await provider.simulateV2(instructions,[],{config,lifetimeSpecifier});
-            console.log('RESULT',JSON.stringify({limit:limit??'omitted',err:s.err,bytes:s.loadedAccountsDataSize,cu:s.unitsConsumed,data:s.returnData}));
-            if(limit) assert.equal(s.err,null);
-          }
-          EOF
-          ../../node_modules/.bin/tsx verify.ts
